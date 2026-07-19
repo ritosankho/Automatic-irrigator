@@ -1,71 +1,71 @@
-#include <Arduino.h>
+#include "sensor.cpp"
+#include <Wire.h>
+#include <LiquidCrystal_I2C.h>
 
-const uint8_t dIn = 8;       // Digital data from sensor
-const uint8_t aIn = 0;       // analog data from sensor
-const uint8_t motorPin = 13; // digital pin to toggle
-const uint8_t ledPin = 10;   // Calibration LED
-uint16_t switchPoint;        // adc value below which it switches
-uint16_t airValue;           // adc value the sensor outputs when in air, calculated by calibrate()
+LiquidCrystal_I2C lcd(0x27, 16, 2);
+sensor s1(A0, A1);
+sensor s2(A2, A3);
+const uint8_t motor1 = 8;
+const uint8_t motor2 = 9;
 
-bool read(uint8_t airValue, uint16_t switchPoint) // return s true if moisture ie below a certain level
+void initLCD()
 {
-  uint16_t value = analogRead(aIn);
-  bool state = digitalRead(dIn);
-  if (!state)
-  {
-    return false;
-  }
-  if (value > airValue)
-  {
-    return false;
-  }
-  if (value < switchPoint)
-  {
-    return false;
-  }
-  return true;
+
+  lcd.init();
+  lcd.backlight();
+  lcd.clear();
+  lcd.setCursor(0, 0);
+  lcd.print("Pot 1: ");
+  lcd.setCursor(0, 1);
+  lcd.print("Pot 2: ");
 }
 
-void switchMotor(uint8_t motorPin) // switches the motor based on moisture
+void display(sensor &s, uint16_t moisture, uint8_t potNo)
 {
-  if (read(airValue, switchPoint))
-  {
-    digitalWrite(motorPin, 1);
-  }
+  moisture = constrain(moisture, 0, s.airValue);
+  uint8_t index = map(moisture, 0, s.airValue, 100, 0);
+  lcd.setCursor(8, potNo - 1);
+  lcd.print("    ");
+  lcd.setCursor(8, potNo - 1);
+
+  if (index < 10)
+    lcd.print(' ');
+  if (index < 100)
+    lcd.print(' ');
+
+  lcd.print(index);
+  lcd.print('%');
+  lcd.print(index);
+  lcd.print("%");
 }
 
-void calibrate(uint16_t *airValue, uint8_t ledPin) // calculated airValue, to be called during setup()
+void switchMotor(sensor &s, uint8_t motorPin)
 {
-  Serial.println("calibrating, keep in air");
-  digitalWrite(ledPin, 1);
-  uint16_t cumulativeValue = 0;
-  for (int i = 0; i < 10; i++)
-  {
-    cumulativeValue += analogRead(aIn);
-  }
-  *airValue = (cumulativeValue / 10);
-  digitalWrite(ledPin, 0);
-  delay(1000);
-  Serial.println("calibration complete.");
-}
-
-void initHardware(uint8_t motorPin, uint8_t aIn, uint8_t dIn, uint8_t ledPin) // sets inputs and outputs
-{
-
-  pinMode(motorPin, OUTPUT);
-  pinMode(aIn, INPUT);
-  pinMode(dIn, INPUT);
-  pinMode(ledPin, OUTPUT);
+  digitalWrite(motorPin, s.soil_isDry());
 }
 
 void setup()
 {
-  Serial.begin(9600);                       // starts serial comm
-  initHardware(motorPin, aIn, dIn, ledPin); // initialises everything
-  calibrate(&airValue, ledPin);             // calculates airValue
+  pinMode(motor1, OUTPUT);
+  pinMode(motor2, OUTPUT);
+  initLCD();
+  s1.calibrate();
+  s2.calibrate();
+  s1.setSwitchPoint();
+  s2.setSwitchPoint();
 }
 
 void loop()
 {
-  switchMotor(motorPin); // conditionally switches the motor
+  switchMotor(s1, motor1);
+  switchMotor(s2, motor2);
+  static unsigned long last;
+
+  if (millis() - last > 200)
+  {
+    last = millis();
+
+    display(s1, s1.read(), 1);
+    display(s2, s2.read(), 2);
+  }
 }
